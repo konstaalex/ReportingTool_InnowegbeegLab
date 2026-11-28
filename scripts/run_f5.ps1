@@ -67,10 +67,23 @@ if ($known.Trim() -ne "True") {
     Say "ingesting the Oss data with the frozen code"
     & $Py -m ingestion.cli ingest-wijkscan $DataDir --out $Workspace --case-id $Case --label "Euterpepark Oss" *>> $Log
     if ($LASTEXITCODE) { Say "STOP: ingestion failed (see log)"; exit 1 }
-    & $Py -m imaging.cli analyse --workspace $Workspace --case $Case *>> $Log
-    if ($LASTEXITCODE) { Say "STOP: map measurement failed (see log)"; exit 1 }
 }
 Say "data: $Case in $Workspace"
+
+# 3. images: exactly the image step of the stage-1 runs, whether or not a vision model is installed.
+# Stage 1 had the deterministic map measurements only (13 images, 54 measurements, no model readings:
+# the infographics and the symbol map were "needs a vision model"). Redone every time, so a reading made
+# in this folder earlier cannot reach the measurement; then checked.
+& $Py -m imaging.cli analyse --workspace $Workspace --case $Case *>> $Log
+if ($LASTEXITCODE) { Say "STOP: map measurement failed (see log)"; exit 1 }
+$img = (& $Py -c @"
+import sys, collections
+from app.services import Workspace
+c = collections.Counter(r.extra.get('record_kind') for r in Workspace(sys.argv[1]).store().all() if r.case_id == sys.argv[2])
+print(c['image'], c['image_measurement'], c['image_reading'] + c['image_observation'])
+"@ $Workspace $Case).Trim()
+if ($img -ne "13 54 0") { Say "STOP: image inputs differ from stage 1 (images, measurements, model readings = $img; expected 13 54 0)"; exit 1 }
+Say "images: 13 images, 54 map measurements, no model readings (as in stage 1)"
 
 # The lock: while it exists and this process lives, the Wijkscan-tool runs no model (app/jobs.py f5_lock).
 # Removed in "finally", also when the run fails or is stopped with Ctrl+C. If the window is closed with X,

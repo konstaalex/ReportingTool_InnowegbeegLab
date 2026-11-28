@@ -627,7 +627,8 @@ if expert:
                        "bij sport- en speelkaarten wordt geteld welk deel van de woningen binnen de afstandszone ligt. "
                        "Infographics en symboolkaarten worden door een vision-model afgelezen; elke aflezing moet je bevestigen.")
             vision_models = {k: v for k, v in ws.models().items() if (v.get("capabilities") or {}).get("vision")}
-            vm = st.selectbox("Vision-model voor infographics", ["(geen: alleen kaartmetingen)"] + list(vision_models))
+            vm = st.selectbox("Vision-model voor infographics", ["(geen: alleen kaartmetingen)"] + list(vision_models),
+                              key="img_vision_model")
             n_samples = st.slider("Aantal aflezingen per afbeelding (self-ensemble)", 1, 5, 3)
             if f5 and not vm.startswith("("):
                 st.warning(jobs.F5_BUSY + ". Kaartmetingen zonder vision-model kunnen wel.")

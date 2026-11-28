@@ -84,6 +84,12 @@ class TestApp(unittest.TestCase):
             self.assertTrue(gen.disabled)
             next(r for r in at.radio if r.key == "job_pipe").set_value("template").run()
             self.assertFalse(start_button(at).disabled)                        # the template needs no model
+
+            next(c for c in at.checkbox if c.label == "Expertmodus").check().run()     # tab 1b: images
+            analyse = lambda: next(b for b in at.button if b.label == "Afbeeldingen analyseren")  # noqa: E731
+            self.assertFalse(analyse().disabled)                               # map measurement: no model
+            at.selectbox(key="img_vision_model").set_value("vision_qwen25vl").run()
+            self.assertTrue(analyse().disabled)                                # a vision model: blocked
         finally:
             lock.unlink(missing_ok=True)
             ws.p("laatste_naam.txt").unlink(missing_ok=True)

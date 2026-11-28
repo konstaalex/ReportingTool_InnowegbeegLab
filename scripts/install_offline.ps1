@@ -4,8 +4,8 @@
 #   powershell -ExecutionPolicy Bypass -File install_offline.ps1 [-Root "$env:USERPROFILE\InnoBeweegLab"] [-Vision yes|no]
 #
 # Installs what is missing (Python 3.11.9 for this user, Git 2.56.0 - asks for admin approval once,
-# Ollama 0.40.18 for this user), copies the qwen2.5:7b model (and, if you say yes, the vision model
-# qwen2.5vl:7b), and checks out two folders from ONE git bundle:
+# Ollama 0.40.18 for this user), copies the qwen2.5:7b model and the vision model qwen2.5vl:7b
+# (asked; default yes; needs 21 GB free disk, 15 without it), and checks out two folders from ONE git bundle:
 #   app\   tag demo-1    the Wijkscan-tool (desktop icon "Wijkscan-tool")
 #   f5\    tag freeze-2  the frozen code (44def27) for the F5 measurement (desktop icon "Start F5-meting")
 # Both use one Python environment (.venv), the same Ollama and the same model. Then it runs the tests of
@@ -76,9 +76,9 @@ foreach ($f in "installers\python-3.11.9-amd64.exe", "installers\Git-2.56.0.4-64
 $hasVisionFiles = Test-Path (Join-Path $P "model-vision\blobs")
 if ($Vision -eq "ask") {
     if ($hasVisionFiles) {
-        $a = Read-Host "Also install the vision model qwen2.5vl:7b (about 6 GB; reads infographics and symbol maps)? [y/N]"
-        $Vision = if ($a -match '^(y|yes|j|ja)$') { "yes" } else { "no" }
-    } else { $Vision = "no" }
+        $a = Read-Host "Also install the vision model qwen2.5vl:7b (about 6 GB; reads infographics and symbol maps)? [Y/n]"
+        $Vision = if ($a -match '^(n|no|nee)$') { "no" } else { "yes" }
+    } else { Say "   note: this package has no vision model (folder model-vision); installing without it"; $Vision = "no" }
 }
 if ($Vision -eq "yes" -and -not $hasVisionFiles) { Fail "the vision model is not in this package (folder model-vision)" }
 $need = if ($Vision -eq "yes") { 21 } else { 15 }
