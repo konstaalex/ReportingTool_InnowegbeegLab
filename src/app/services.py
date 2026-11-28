@@ -245,6 +245,35 @@ class Workspace:
             return None
         return model_name in names or f"{model_name}:latest" in names
 
+    @staticmethod
+    def ollama_loaded(timeout: float = 2.0) -> Optional[list[str]]:
+        """Models the local Ollama has loaded now (`ollama ps`). None when Ollama does not answer."""
+        import urllib.request
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=timeout) as r:
+                return sorted(m.get("name", "") for m in json.loads(r.read().decode("utf-8")).get("models", []))
+        except Exception:  # noqa: BLE001 - Ollama not running
+            return None
+
+    @staticmethod
+    def ollama_unload(model_name: str, timeout: float = 30.0) -> bool:
+        """Ask the local Ollama to drop a model from memory now (keep_alive 0), like `ollama stop`."""
+        import urllib.request
+        body = json.dumps({"model": model_name, "keep_alive": 0}).encode("utf-8")
+        req = urllib.request.Request("http://127.0.0.1:11434/api/generate", data=body,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                r.read()
+            return True
+        except Exception:  # noqa: BLE001 - Ollama not running
+            return False
+
+    def writing_models_loaded(self) -> list[str]:
+        """Loaded Ollama models that are not vision models (a writing model in memory: no image reading then)."""
+        vision = {str(v.get("model")) for v in self.models().values() if (v.get("capabilities") or {}).get("vision")}
+        return [n for n in (self.ollama_loaded() or []) if n not in vision and n.removesuffix(":latest") not in vision]
+
     # ------------------------------------------------------------ UC2
     def generate(self, case_id: str, section: str, cfg: PipelineConfig, model_id: Optional[str],
                  reviewer: str, replace_review: bool = True) -> SectionDraft:

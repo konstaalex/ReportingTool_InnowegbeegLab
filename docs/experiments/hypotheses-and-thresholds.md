@@ -338,6 +338,7 @@ why.
 | 2026-11-25 | freeze-1 (d56ac62) superseded before any counted run; counted runs come from `freeze-2` | Reasons: cluster bootstrap, Aanleiding out of scope, literature basis, F5 rule, raters, C0 exception, Showroom |
 | 2026-11-26 | The synthetic-case runs (E2 and E4, seed 42, 10 cases) start before 3 December, in night batches only (no report starts after 05:00), from the `freeze-2` commit | The laptop is free at night and used during the day; the runs are descriptive and do not change any stage-1 result |
 | 2026-11-26 | Number-conflict detector checked after stage 1 with a synthetic test: it counts a planted different number, but only when the matched sentence shares no number with the original statement; 3-4 matched statements per condition share some numbers and differ in others, and these are not counted | Detector unchanged (pre-registered); stated as a limitation for H1 |
+| 2026-11-28 | Vision feasibility on the InnoBeweegLab laptop measured descriptively next to F5; vision as an input is tested later in the final configuration (new freeze) | Stage 1 used the deterministic map measurements only (13 images, 54 measurements, no model readings), so F5 must too: `run_f5.ps1` redoes that image step and checks it. The vision model (qwen2.5vl:7b) reads the infographics and symbol maps in a separate step (`run_images.ps1` or tab 1b), only with no writing model loaded and no F5 running; time per image, peak memory and flagged readings are reported, never used by F5 |
 
 ## Sources
 

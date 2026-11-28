@@ -630,15 +630,31 @@ if expert:
             vm = st.selectbox("Vision-model voor infographics", ["(geen: alleen kaartmetingen)"] + list(vision_models),
                               key="img_vision_model")
             n_samples = st.slider("Aantal aflezingen per afbeelding (self-ensemble)", 1, 5, 3)
-            if f5 and not vm.startswith("("):
-                st.warning(jobs.F5_BUSY + ". Kaartmetingen zonder vision-model kunnen wel.")
-            if st.button("Afbeeldingen analyseren", disabled=bool(f5 and not vm.startswith("("))):
+            vision_blocked = ""
+            if not vm.startswith("("):
+                job = jobs.active_job(ws)
+                writing = ws.writing_models_loaded()
+                if f5:
+                    vision_blocked = jobs.F5_BUSY
+                elif job and job.get("pipeline") != "template":
+                    vision_blocked = "Er wordt een rapport gemaakt met het taalmodel: wacht tot het klaar is"
+                elif writing:
+                    vision_blocked = (f"Het schrijfmodel is nog geladen ({', '.join(writing)}): wacht een paar minuten "
+                                      "tot Ollama het uit het geheugen haalt, of stop het met 'ollama stop'")
+                if vision_blocked:
+                    st.warning(vision_blocked + ". Kaartmetingen zonder vision-model kunnen wel.")
+                st.caption("Aflezingen met een vision-model zijn beschrijvend: ze gaan nooit naar de F5-meting, "
+                           "die alleen de kaartmetingen gebruikt (zoals stage 1).")
+            if st.button("Afbeeldingen analyseren", disabled=bool(vision_blocked)):
                 with st.spinner("Kaarten meten en afbeeldingen lezen… (lokale vision-modellen kunnen minuten nodig hebben)"):
                     try:
                         summ = ws.analyse_images(case_id, None if vm.startswith("(") else vm, n_samples)
                         st.success(f"{summ['records_added']} beeldgegevens gemaakt.")
                     except Exception as exc:  # noqa: BLE001
                         st.error(f"Mislukt: {exc}")
+                    finally:
+                        if not vm.startswith("("):          # free the memory for the writing model
+                            ws.ollama_unload(str(vision_models[vm].get("model")))
             summary_path = ws.images_dir(case_id) / "summary.json"
             if summary_path.exists():
                 import json as _json

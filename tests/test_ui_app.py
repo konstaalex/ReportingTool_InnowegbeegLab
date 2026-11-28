@@ -94,6 +94,27 @@ class TestApp(unittest.TestCase):
             lock.unlink(missing_ok=True)
             ws.p("laatste_naam.txt").unlink(missing_ok=True)
 
+    def test_image_reading_waits_while_the_writing_model_is_loaded(self):
+        from unittest import mock
+        with mock.patch.object(Workspace, "ollama_loaded", staticmethod(lambda timeout=2.0: ["qwen2.5:7b"])):
+            at = self.app(expert=True)
+            at.selectbox(key="img_vision_model").set_value("vision_qwen25vl").run()
+            analyse = next(b for b in at.button if b.label == "Afbeeldingen analyseren")
+            self.assertTrue(analyse.disabled)
+            self.assertTrue(any("schrijfmodel is nog geladen" in w.value for w in at.warning))
+        with mock.patch.object(Workspace, "ollama_loaded", staticmethod(lambda timeout=2.0: ["qwen2.5vl:7b"])):
+            at = self.app(expert=True)
+            at.selectbox(key="img_vision_model").set_value("vision_qwen25vl").run()
+            self.assertFalse(next(b for b in at.button if b.label == "Afbeeldingen analyseren").disabled)
+
+    def test_only_non_vision_models_count_as_writing_models(self):
+        from unittest import mock
+        ws = Workspace(self.ws_dir)
+        with mock.patch.object(Workspace, "ollama_loaded", staticmethod(lambda timeout=2.0: ["qwen2.5:7b", "qwen2.5vl:7b"])):
+            self.assertEqual(ws.writing_models_loaded(), ["qwen2.5:7b"])
+        with mock.patch.object(Workspace, "ollama_loaded", staticmethod(lambda timeout=2.0: None)):
+            self.assertEqual(ws.writing_models_loaded(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
