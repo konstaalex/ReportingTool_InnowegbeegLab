@@ -13,6 +13,7 @@ Environment (optional):
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import sys
 from pathlib import Path
@@ -21,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # make src/ import
 
 import streamlit as st  # noqa: E402
 
-from app import jobs  # noqa: E402
+from app import jobs, overrides  # noqa: E402
 from app.services import SECTIONS, Workspace  # noqa: E402
 from drafting.models import CLAIM_TYPE_LABELS  # noqa: E402
 from drafting.pipelines import PipelineConfig  # noqa: E402
@@ -129,6 +130,52 @@ with st.sidebar:
                          help="Toont de onderzoeksonderdelen: afbeeldingen, rapport per model, vergelijking met het "
                               "origineel, experimenten.")
 
+overrides.activate(ws)       # theme choices of this work folder (if any) apply to ingestion and drafting
+
+
+def mapping_screen() -> None:
+    """Questions without a theme (FR3): the researcher proposes one; applied on the next import."""
+    open_q = overrides.unmapped_questions(ws)
+    done = overrides.load(ws)
+    if not open_q and not done:
+        return
+    st.markdown("**Vragen zonder thema**")
+    if open_q:
+        st.warning(f"{len(open_q)} vragen uit de bewonersvragenlijst hebben geen thema. De tool gebruikt ze pas als "
+                   "je een thema kiest. Je keuze wordt een voorstel op jouw naam (in de werkmap, niet in config/) en "
+                   "komt in het audit-log; daarna opnieuw inlezen.")
+    theme_label = {c: (c or "Algemeen (geen thema)") for c in overrides.CHOICES}
+    for i, q in enumerate(open_q):
+        with st.container(border=True):
+            st.markdown(f"{q['question_key']}" + (f" › *{q['item']}*" if q.get("item") else ""))
+            st.caption(f"{q['records']} antwoorden · {', '.join(q['files'])}")
+            c = st.columns([2, 3, 1])
+            theme = c[0].selectbox("Thema", overrides.CHOICES, key=f"map_theme_{i}", format_func=theme_label.get)
+            label = c[1].text_input("Korte omschrijving (voor de zinnen in het concept)",
+                                    (q.get("item") or q["question_key"])[:80], key=f"map_label_{i}")
+            if c[2].button("Voorstel opslaan", key=f"map_save_{i}", disabled=not reviewer):
+                overrides.propose(ws, q["question_key"], q.get("item"), theme, label, reviewer)
+                st.session_state["map_pending"] = True
+                rerun()
+    if done:
+        with st.expander(f"Gekozen thema's ({len(done)}, voorgesteld)", expanded=bool(st.session_state.get("map_pending"))):
+            st.dataframe([{"vraag": e["match"] + (f" › {e['item']}" if e.get("item") else ""),
+                           "thema": theme_label.get(e["theme"], e["theme"]), "omschrijving": e["label"],
+                           "status": e["status"], "datum": e.get("proposed_on", "")} for e in done],
+                         hide_index=True, width="stretch")
+            problems = overrides.verify_log(ws)
+            st.caption("Audit-log van de keuzes: " + ("intact" if not problems else "GEWIJZIGD: " + "; ".join(problems))
+                       + f" ({len(overrides.log_entries(ws))} regels, {overrides.LOG[0]}/{overrides.LOG[1]}).")
+    last = ws.p("laatste_inlezen.json")
+    if done and last.exists():
+        info = json.loads(last.read_text(encoding="utf-8"))
+        if st.button("Opnieuw inlezen met deze keuzes", type="primary" if open_q or st.session_state.get("map_pending") else "secondary"):
+            with st.spinner("Opnieuw inlezen…"):
+                ws.ingest(info["folder"], case_id=info.get("case_id") or None, case_label=info.get("label") or None)
+                st.session_state["map_pending"] = False
+                rerun()
+
+
 names = ["1 · Data", "2 · Concept maken", "3 · Beoordelen", "4 · Exporteren"]
 if expert:
     names += ["1b · Afbeeldingen", "5 · Rapport per model", "6 · Experimenten"]
@@ -148,6 +195,9 @@ with tab_data:
         with st.spinner("Bestanden inlezen en controleren…"):
             try:
                 res = ws.ingest(folder, case_id=new_case_id or None, case_label=new_case_label or None)
+                ws.p("laatste_inlezen.json").write_text(json.dumps(
+                    {"folder": folder, "case_id": new_case_id, "label": new_case_label}, ensure_ascii=False),
+                    encoding="utf-8")
                 for cid in (res.get("cases") or {}):
                     try:
                         ws.analyse_images(cid, None)
@@ -177,9 +227,7 @@ with tab_data:
             st.write(rep["validation_problems"])
         else:
             st.caption("✔ Alle tellingen uit de vragenlijsten komen overeen met de totaalrij van het bronbestand.")
-        if rep["unmapped_survey_questions"]:
-            st.warning("Vragen zonder thema-koppeling (pas config/survey_mapping.toml aan): "
-                       + "; ".join(rep["unmapped_survey_questions"]))
+        mapping_screen()
         st.caption(f"{rep['records']['flagged_for_manual_mapping']} records gemarkeerd voor handmatige controle "
                    "(o.a. grafieken die alleen als afbeelding bestaan).")
         img_sum = ws.images_dir(case_id) / "summary.json" if case_id else None
