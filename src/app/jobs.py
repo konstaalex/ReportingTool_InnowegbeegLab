@@ -85,6 +85,26 @@ def pid_alive(pid: Optional[int]) -> bool:
         return False
 
 
+F5_LOCK = "f5.lock"
+F5_BUSY = "F5-meting loopt: wacht tot hij klaar is"
+
+
+def f5_lock(ws) -> Optional[dict]:
+    """The F5 measurement (scripts/run_f5.ps1) holds <workspace>/f5.lock with its start time and PID while it
+    runs. The app runs no model while that process lives; a lock left by a dead process is ignored."""
+    places = [ws.p(F5_LOCK)]
+    if os.environ.get("INNO_F5_WORKSPACE"):        # the offline install gives F5 its own work folder
+        places.append(Path(os.environ["INNO_F5_WORKSPACE"]) / F5_LOCK)
+    for p in places:
+        try:
+            info = json.loads(p.read_text(encoding="utf-8-sig"))      # PowerShell 5.1 writes a BOM
+        except (OSError, ValueError):
+            continue
+        if isinstance(info, dict) and pid_alive(info.get("pid")):
+            return info
+    return None
+
+
 def status(ws, job_id: str, now: Optional[float] = None) -> Optional[dict]:
     """The job as stored, with an active job whose process is gone shown as interrupted."""
     job = load(ws, job_id)
@@ -143,6 +163,8 @@ def start_job(ws, case_id: str, model_id: Optional[str], pipeline: str = "staged
     running = active_job(ws)
     if running:
         raise JobRunning(f"er loopt al een rapport ({running['job_id']}, {running['case_id']})")
+    if pipeline != "template" and f5_lock(ws):
+        raise JobRunning(F5_BUSY)
     job = new_job(ws, case_id, None if pipeline == "template" else model_id, pipeline, prompt_version,
                   list(sections or REPORT_SECTIONS), reviewer)
     _write(ws, job)
@@ -171,7 +193,9 @@ def resume_job(ws, job_id: str, reviewer: str = "", launch: bool = True) -> dict
         raise ValueError("alleen een onderbroken rapport kan worden hervat")
     if active_job(ws):
         raise JobRunning("er loopt al een rapport")
-    todo = [s for s in old["sections"] if s not in finished_sections(ws, old)]
+    if old["pipeline"] != "template" and f5_lock(ws):
+        raise JobRunning(F5_BUSY)
+    todo =[s for s in old["sections"] if s not in finished_sections(ws, old)]
     job = new_job(ws, old["case_id"], old["model_id"], old["pipeline"], old["prompt_version"],
                   list(old["sections"]), reviewer or old.get("reviewer", ""), resumed_from=job_id)
     for s in old["sections"]:

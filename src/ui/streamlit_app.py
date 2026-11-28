@@ -120,6 +120,10 @@ with st.sidebar:
     if running:
         done = sum(v == "done" for v in running["sections"].values())
         st.info(f"Rapport wordt gemaakt: {done} van {len(running['sections'])} onderdelen klaar (tab 2).")
+    f5 = jobs.f5_lock(ws)            # the F5 measurement owns the model while it runs
+    if f5:
+        st.warning(f"{jobs.F5_BUSY} (gestart {_when(f5.get('started'))}). Sjabloon, beoordelen en exporteren "
+                   "werken gewoon.")
     st.divider()
     expert = st.checkbox("Expertmodus", value=False,
                          help="Toont de onderzoeksonderdelen: afbeeldingen, rapport per model, vergelijking met het "
@@ -178,6 +182,18 @@ with tab_data:
                        + "; ".join(rep["unmapped_survey_questions"]))
         st.caption(f"{rep['records']['flagged_for_manual_mapping']} records gemarkeerd voor handmatige controle "
                    "(o.a. grafieken die alleen als afbeelding bestaan).")
+        img_sum = ws.images_dir(case_id) / "summary.json" if case_id else None
+        if img_sum and img_sum.is_file():
+            import json
+            items = json.loads(img_sum.read_text(encoding="utf-8")).get("images", {}).values()
+            n_open = sum("needs a vision model" in f"{i.get('status', '')} {i.get('model_reading', '')}" for i in items)
+            if n_open:
+                has_vision = bool(ws.ollama_has("qwen2.5vl:7b"))
+                st.info(f"{n_open} afbeeldingen (infographics, symboolkaarten) zijn **niet gecontroleerd**: ze zijn niet "
+                        "door een vision-model afgelezen. De tool schrijft er niets over; in het concept staan ze bij "
+                        "'niet beschikbaar'. "
+                        + ("Een vision-model is geïnstalleerd: lees ze af in Expertmodus › 1b · Afbeeldingen."
+                           if has_vision else "Er is geen vision-model geïnstalleerd (optioneel bij de installatie)."))
 
     if case_id:
         st.divider()
@@ -233,7 +249,10 @@ def job_panel(case_id: str) -> None:
     st.dataframe([{"onderdeel": s, "status": JOB_BADGE.get(v, v)} for s, v in secs.items()],
                  hide_index=True, width="stretch")
     if job["status"] == "interrupted":
-        if st.button("Hervatten (slaat klare onderdelen over)", type="primary", disabled=not reviewer):
+        if f5 and job["pipeline"] != "template":
+            st.caption(jobs.F5_BUSY + ".")
+        if st.button("Hervatten (slaat klare onderdelen over)", type="primary",
+                     disabled=not reviewer or bool(f5 and job["pipeline"] != "template")):
             try:
                 jobs.resume_job(ws, job["job_id"], reviewer)
                 rerun()
@@ -260,7 +279,10 @@ with tab_gen:
             active = jobs.active_job(ws)
             if active:
                 st.warning(f"Er wordt al een rapport gemaakt ({ws.case_label(active['case_id'])}). Wacht tot dat klaar is.")
-            if st.button("Start volledig rapport", type="primary", disabled=bool(active) or not reviewer):
+            f5_blocks = bool(f5 and pipe != "template")
+            if f5_blocks:
+                st.warning(jobs.F5_BUSY + ". Het sjabloon (zonder taalmodel) kan wel.")
+            if st.button("Start volledig rapport", type="primary", disabled=bool(active) or not reviewer or f5_blocks):
                 try:
                     jobs.start_job(ws, case_id, mid, pipe, pv, reviewer=reviewer)
                     rerun()
@@ -303,8 +325,10 @@ with tab_gen:
             busy = jobs.active_job(ws)
             if busy and pipeline != "template":
                 st.caption("Er wordt een volledig rapport gemaakt: één onderdeel met het taalmodel kan pas daarna.")
+            if f5 and pipeline != "template":
+                st.warning(jobs.F5_BUSY + ". Het sjabloon (zonder taalmodel) kan wel.")
             if st.button("Concept genereren", type="primary",
-                         disabled=bool(problems) or not reviewer or bool(busy and pipeline != "template")):
+                         disabled=bool(problems) or not reviewer or bool((busy or f5) and pipeline != "template")):
                 with st.spinner("Bezig… (met het taalmodel ca. 10 minuten)"):
                     try:
                         d = ws.generate(case_id, section, PipelineConfig(pipeline_id=pipeline, selection=selection,
@@ -333,8 +357,23 @@ def render_evidence(eid: str, index: dict) -> None:
         st.caption(f"… en nog {len(recs) - 15} bronrecords (allemaal in evidence_map.csv bij export).")
 
 
+def f5_runs(case_id: str) -> list[dict]:
+    """Finished reports of the F5 measurement, which keeps its own work folder (offline install)."""
+    root = os.environ.get("INNO_F5_WORKSPACE")
+    if not root or not Path(root).is_dir() or Path(root).resolve() == ws.root.resolve():
+        return []
+    try:
+        return [dict(r, _f5=True) for r in Workspace(Path(root)).report_runs(case_id)
+                if r["totals"].get("n_claims", 0) > 0]
+    except Exception:  # noqa: BLE001 - no F5 report for this case
+        return []
+
+
 def adopt_picker(case_id: str) -> None:
     runs = [r for r in ws.report_runs(case_id) if r.get("usable", r["totals"].get("n_claims", 0) > 0)]
+    own = {r["run_id"] for r in runs}
+    runs += [r for r in f5_runs(case_id) if r["run_id"] not in own]
+    runs.sort(key=lambda r: r.get("created_at") or "")
     if not runs:
         st.caption("Nog geen volledig rapport. Maak er een in tab 2, of maak per onderdeel een concept.")
         return
@@ -343,12 +382,18 @@ def adopt_picker(case_id: str) -> None:
         t = r["totals"]
         return (f"{_when(r['created_at'])} · {PIPELINE_CHOICES.get(r['pipeline'], (r['pipeline'],))[0]} · "
                 f"{r.get('model_id') or 'zonder model'} · {t['n_claims']} beweringen"
-                + (f" · {r['tag']}" if r.get("tag") else ""))
+                + (f" · {r['tag']}" if r.get("tag") else "") + (" · F5-meting" if r.get("_f5") else ""))
     rid = st.selectbox("Volledig rapport", [r["run_id"] for r in reversed(runs)], key="adopt_run",
                        format_func=lambda x: label(next(r for r in runs if r["run_id"] == x)))
     if ws.sessions(case_id):
         st.caption("Er is al een beoordeling. Een nieuw startpunt archiveert die (niets gaat verloren).")
     if st.button("Start de beoordeling met dit rapport", disabled=not reviewer, key="adopt_btn"):
+        if next(r for r in runs if r["run_id"] == rid).get("_f5"):
+            missing = ws.import_report_run(Path(os.environ["INNO_F5_WORKSPACE"]), case_id, rid)
+            if missing:
+                st.error(f"{len(missing)} bewijsstukken uit het F5-rapport bestaan niet in deze werkmap (de data "
+                         "verschilt). Lees dezelfde map opnieuw in (tab 1) zonder aangepaste themakoppelingen.")
+                return
         secs = ws.adopt_report_run(case_id, rid, reviewer)
         st.success(f"Beoordeling gestart voor {len(secs)} onderdelen.")
         rerun()
@@ -536,7 +581,9 @@ if expert:
             vision_models = {k: v for k, v in ws.models().items() if (v.get("capabilities") or {}).get("vision")}
             vm = st.selectbox("Vision-model voor infographics", ["(geen: alleen kaartmetingen)"] + list(vision_models))
             n_samples = st.slider("Aantal aflezingen per afbeelding (self-ensemble)", 1, 5, 3)
-            if st.button("Afbeeldingen analyseren"):
+            if f5 and not vm.startswith("("):
+                st.warning(jobs.F5_BUSY + ". Kaartmetingen zonder vision-model kunnen wel.")
+            if st.button("Afbeeldingen analyseren", disabled=bool(f5 and not vm.startswith("("))):
                 with st.spinner("Kaarten meten en afbeeldingen lezen… (lokale vision-modellen kunnen minuten nodig hebben)"):
                     try:
                         summ = ws.analyse_images(case_id, None if vm.startswith("(") else vm, n_samples)
@@ -639,7 +686,10 @@ if expert:
                                 format_func=lambda x: PIPELINE_CHOICES[x][0])
             with_template = c3.checkbox("+ template (zonder model)", value=True, key="rep_tpl")
             want_pdf = st.checkbox("Ook PDF maken (LibreOffice nodig)", key="rep_pdf")
-            if st.button("Rapporten maken", type="primary", disabled=not (pick or with_template) or bool(jobs.active_job(ws))):
+            if f5 and pick:
+                st.warning(jobs.F5_BUSY + ". Alleen het sjabloon kan nu.")
+            if st.button("Rapporten maken", type="primary",
+                         disabled=not (pick or with_template) or bool(jobs.active_job(ws)) or bool(f5 and pick)):
                 todo = (["template"] if with_template else []) + pick
                 for m in todo:
                     with st.status(f"{m} …", expanded=False) as box:
@@ -689,7 +739,8 @@ if expert:
             judge = st.selectbox("Beoordelaar", [m for m in chosen if models[m].get("location", "local") == "local"],
                                  key="rep_judge_model", disabled=not use_judge) if use_judge else None
             latest = ws.latest_report_runs(case_id)
-            if st.button("Vergelijk de laatste run per model", disabled=not (latest and ref_path)):
+            if st.button("Vergelijk de laatste run per model",
+                         disabled=not (latest and ref_path) or bool(f5 and use_judge)):
                 with st.spinner("Vergelijken…"):
                     try:
                         out = ws.compare_report_runs(case_id, list(latest.values()), reference_pdf=ref_path,

@@ -234,6 +234,17 @@ class Workspace:
     def model_problems(self, model_id: str) -> list[str]:
         return validate_model_config(model_id)
 
+    @staticmethod
+    def ollama_has(model_name: str, timeout: float = 2.0) -> Optional[bool]:
+        """Is this model installed in the local Ollama (127.0.0.1 only)? None when Ollama does not answer."""
+        import urllib.request
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=timeout) as r:
+                names = {m.get("name") for m in json.loads(r.read().decode("utf-8")).get("models", [])}
+        except Exception:  # noqa: BLE001 - Ollama not running
+            return None
+        return model_name in names or f"{model_name}:latest" in names
+
     # ------------------------------------------------------------ UC2
     def generate(self, case_id: str, section: str, cfg: PipelineConfig, model_id: Optional[str],
                  reviewer: str, replace_review: bool = True) -> SectionDraft:
@@ -363,6 +374,22 @@ class Workspace:
         from reports.evaluate import compare_runs
         return compare_runs(self, case_id, run_ids, reference_pdf=reference_pdf, judge_model=judge_model,
                             progress=progress)
+
+    def import_report_run(self, other_root: Path, case_id: str, run_id: str) -> list[str]:
+        """Copy a finished report from another work folder (the F5 measurement keeps its own, ingested by the
+        frozen code) into this one, so it can be adopted for review. Returns the evidence ids its claims cite
+        that do not exist here (then the data in the two folders differ); empty when everything resolves."""
+        import shutil
+        from reports.runs import load_run, run_path
+        src = run_path(Workspace(Path(other_root)), case_id, run_id)
+        if not (src / "run.json").is_file():
+            raise ValueError(f"geen afgerond rapport: {run_id}")
+        dst = run_path(self, case_id, run_id)
+        if not dst.exists():
+            shutil.copytree(src, dst)
+        _, drafts = load_run(self, case_id, run_id)
+        known = set(self.evidence_index(case_id))
+        return sorted({e for d in drafts.values() for c in d.claims for e in c.evidence_ids} - known)
 
     def adopt_report_run(self, case_id: str, run_id: str, reviewer: str) -> list[str]:
         """Make a run's drafts the review sessions of the case (earlier sessions are archived)."""

@@ -121,6 +121,55 @@ class TestJobs(unittest.TestCase):
         self.assertTrue(j["sleep_gaps"])
 
 
+class TestF5Lock(unittest.TestCase):
+    def _lock(self, ws, pid):
+        ws.p(jobs.F5_LOCK).write_text("﻿" + json.dumps({"pid": pid, "started": "2026-12-03T10:00:00"}),
+                                      encoding="utf-8")
+
+    def test_no_model_job_while_f5_runs_template_still_works(self):
+        ws = _ws()
+        self._lock(ws, jobs.os.getpid())                                     # a living process holds the lock
+        self.assertIsNotNone(jobs.f5_lock(ws))
+        with self.assertRaises(jobs.JobRunning) as cm:
+            jobs.start_job(ws, CASE, "fake", "staged", "v3", SECS, launch=False)
+        self.assertIn("F5-meting loopt", str(cm.exception))
+        job = jobs.start_job(ws, CASE, None, "template", "v3", SECS, launch=False)
+        self.assertEqual(jobs.run_job(ws, job["job_id"])["status"], "done")
+
+    def test_a_lock_of_a_dead_process_is_ignored(self):
+        ws = _ws()
+        self._lock(ws, 999999)
+        self.assertIsNone(jobs.f5_lock(ws))
+        jobs.start_job(ws, CASE, "fake", "staged", "v3", SECS, launch=False)
+
+    def test_lock_in_the_f5_work_folder_counts_and_its_report_can_be_adopted(self):
+        import os
+        root = write_case_folder(Path(tempfile.mkdtemp()) / "data", with_docx=has_docx())
+        app_ws, f5_ws = Workspace(Path(tempfile.mkdtemp()) / "ws"), Workspace(Path(tempfile.mkdtemp()) / "f5")
+        app_ws.ingest(str(root))
+        f5_ws.ingest(str(root))                                       # the same folder, ingested apart
+        self._lock(f5_ws, jobs.os.getpid())
+        os.environ["INNO_F5_WORKSPACE"] = str(f5_ws.root)
+        try:
+            self.assertIsNotNone(jobs.f5_lock(app_ws))
+        finally:
+            del os.environ["INNO_F5_WORKSPACE"]
+        self.assertIsNone(jobs.f5_lock(app_ws))
+        from reports.runs import generate_report_run
+        run = generate_report_run(f5_ws, CASE, "fake", pipeline="staged", sections=SECS)
+        self.assertEqual(app_ws.import_report_run(f5_ws.root, CASE, run["run_id"]), [])
+        self.assertEqual(set(app_ws.adopt_report_run(CASE, run["run_id"], "tester")), set(SECS))
+
+    def test_resume_waits_for_f5(self):
+        ws = _ws()
+        job = jobs.start_job(ws, CASE, "fake", "staged", "v3", SECS, launch=False)
+        job.update(status="running", pid=999999, heartbeat=time.time() - 3600)
+        jobs._write(ws, job)
+        self._lock(ws, jobs.os.getpid())
+        with self.assertRaises(jobs.JobRunning):
+            jobs.resume_job(ws, job["job_id"], launch=False)
+
+
 class TestAdoptAndTrace(unittest.TestCase):
     def test_adopt_a_run_from_experiments_cli(self):
         from experiments.runner import run_experiment

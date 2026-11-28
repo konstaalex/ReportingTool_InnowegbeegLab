@@ -65,6 +65,29 @@ class TestApp(unittest.TestCase):
         self.assertEqual(radio.options, ["Per perspectief + synthese (aanbevolen)", "Per perspectief + controle",
                                          "Eén opdracht per onderdeel", "Sjabloon zonder taalmodel"])
 
+    def test_a_running_f5_disables_the_model_buttons_but_not_the_template(self):
+        import json
+        ws = Workspace(self.ws_dir)
+        ws.p("laatste_naam.txt").write_text("Tester", encoding="utf-8")
+        lock = ws.p(jobs.F5_LOCK)
+
+        def start_button(at):
+            return next(b for b in at.button if b.label == "Start volledig rapport")
+        try:
+            self.assertFalse(start_button(self.app()).disabled)                # no lock: the model may run
+            lock.write_text("﻿" + json.dumps({"pid": os.getpid(), "started": "2026-12-03T10:00:00"}),
+                            encoding="utf-8")                                  # like PowerShell 5.1, with a BOM
+            at = self.app()
+            self.assertTrue(start_button(at).disabled)
+            self.assertTrue(any(jobs.F5_BUSY in w.value for w in at.warning))
+            gen = next(b for b in at.button if b.label == "Concept genereren")
+            self.assertTrue(gen.disabled)
+            next(r for r in at.radio if r.key == "job_pipe").set_value("template").run()
+            self.assertFalse(start_button(at).disabled)                        # the template needs no model
+        finally:
+            lock.unlink(missing_ok=True)
+            ws.p("laatste_naam.txt").unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()
