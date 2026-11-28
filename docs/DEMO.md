@@ -1,63 +1,59 @@
 # Demo and F5 on the InnoBeweegLab laptop (3 December 2026)
 
-Two things happen at the visit:
+Everything happens on their laptop (HP ProBook, Core 5 120U, 16 GB). Nothing leaves it; no hosted
+model is used. The USB stick holds no research data: they use their own copy of the Oss folder.
 
-- **F5**: one complete report of the stage-1 winner (E2, seed 42, CPU-only) on the InnoBeweegLab laptop
-  (HP ProBook, Core 5 120U, 16 GB). It takes about 1.5 to 2 hours, so it starts first.
-- **The demo** (15 minutes) while F5 runs. It uses Alex's laptop and a finished E2 run, because the
-  InnoBeweegLab laptop has no finished run until F5 is done. The same steps work there afterwards.
+**Bring:** the USB stick (`InnoBeweegLab_offline\`, about 6.4 GB), Alex's charger as a spare, this page.
+**First:** the written agreement that the data stays on this laptop and is pseudonymised.
 
-Nothing leaves either laptop. No hosted model is used. The package holds no research data: the
-InnoBeweegLab laptop uses its own copy of the Oss data.
+## 1. Install (about 25 minutes)
 
-## Before the visit (Alex's laptop)
+1. Laptop on the charger. Copy `InnoBeweegLab_offline\` from the USB stick to the Desktop (about 5 min).
+2. Right-click `install_offline.ps1` > **Run with PowerShell**. Windows asks once for admin approval
+   for Git: click **Yes**. Question about the vision model: answer **N** (the default).
+3. It ends with the test counts of `app` and `f5`, "smoke test OK" and two new desktop icons:
+   **Wijkscan-tool** and **Start F5-meting**. Everything is in `%USERPROFILE%\InnoBeweegLab\`.
 
-1. Copy the workspace for the demo, so the stage-1 workspace stays untouched:
-   `robocopy workspace workspace-demo /E /XD synthetic` (from the repo root).
-2. Charger, the package on a USB drive (`InnoBeweegLab_offline\`, about 6.4 GB), this file printed.
+## 2. The demo (about 45 minutes)
 
-## At the visit: install and start F5 (about 20 minutes)
+Double-click **Wijkscan-tool**. The browser opens http://127.0.0.1:8501 (this laptop only).
+Fill in your name on the left: every action is logged on that name.
 
-0. Written agreement first: the data stays on this laptop and is pseudonymised (see the plan).
-1. Copy `InnoBeweegLab_offline\` from the USB drive to the Desktop.
-2. Right-click `install_offline.ps1` > Run with PowerShell (or the command below). Windows asks once
-   for admin approval for Git: click Yes. It ends with the test count and "smoke test OK".
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Desktop\InnoBeweegLab_offline\install_offline.ps1"
-   ```
-
-3. Charger in. Close Teams, Outlook, browsers (F5 needs at least 9 GB free memory; the script waits
-   and lists what to close). Power mode "Best performance".
-4. Start F5 (the exact command; fill in where the Oss folder is on this laptop):
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\InnoBeweegLab\run_f5.ps1" -DataDir "<path>\Perspectieven Oss"
-   ```
-
-   This runs `experiments.cli run E2 --case euterpepark-oss --seed 42 --cold --cpu-only` from the
-   freeze-2 code (44def27). Leave the window open and the lid open. It prints PASS or NOT MET at the end.
-
-**If the visit ends before F5 is done:** with InnoBeweegLab's OK the run continues; collect
-`InnoBeweegLab\app\workspace\runs\*.json` and the `f5-*.log` later (numbers and ids only). If it
-cannot run to the end, run two themes as a partial result instead:
-`... run_f5.ps1 -DataDir "<path>\Perspectieven Oss" -Partial` (Sporten and Actieve mobiliteit).
-
-## The demo (15 minutes, Alex's laptop)
-
-Start: double-click `scripts\start_app.bat` (review screen at http://127.0.0.1:8501, this laptop only).
-Fill in your name at the top (it goes into the audit log).
-
-| Min | Tab | What to show |
+| Min | Tab | What to do and show |
 |---|---|---|
-| 0-3 | 1 · Data | Werkmap `workspace-demo-ingest` (an empty folder). Map: the Oss folder. Inlezen. Show the inventory: files per perspective, checksums, duplicates skipped, the original report kept out of the inputs, 0 unknown survey questions. |
-| 3-5 | 5 · Rapport per model | Werkmap back to `workspace-demo`. Pick the E2 seed 42 report (`20261126-001538-local_qwen7b-staged-s42-cpu`). Show claims, grounded and unsupported rates, time. Click "Gebruik als concept voor beoordeling". |
-| 5-11 | 3 · Beoordelen | Pick a theme. The badges: red unsupported, orange weak, green grounded. Open a green claim: its evidence ids lead to the cell or row. Approve it. Open a red one: the verifier's flags. Approve with "override" (needs the confirm box, and it is logged), edit one, delete one. Show "Audit-log: intact". |
-| 11-14 | 4 · Exporteren | Export is blocked while claims are open (FR11). Choose only the section you reviewed and export: Word and Markdown with the evidence map. Or show "Conceptversie (intern, met markering)". |
-| 14-15 | – | Questions. Stop with `scripts\stop_app.bat`. |
+| 0-5 | 1 · Data | Folder: their Oss folder. Case-id `euterpepark-oss`, name "Euterpepark Oss". **Inlezen**. Show: files per perspective, duplicates skipped, counts checked against the totals row, the original report kept out of the inputs, the maps measured. If questions without a theme are listed, show how a theme is proposed (on your name, in the audit log). |
+| 5-7 | 2 · Concept maken | Volledig rapport > **Sjabloon zonder taalmodel** > Start. Ready in seconds. Click **Gebruik dit rapport voor de beoordeling**. |
+| 7-20 | 3 · Beoordelen | Pick a theme. Badges: green grounded, orange weak, red unsupported. Open a claim: its evidence ids lead to the source file and cell. Approve one, edit one, delete one; a red one needs the confirm box. Show "Audit-log: intact". |
+| 20-25 | 4 · Exporteren | Export is blocked while claims are open. Choose the sections you reviewed and export: Word plus the evidence map. The traceability check below the button says "Alle N beweringen herleidbaar" or lists the problems. Open the Word file. |
+| 25-40 | 2 · Concept maken | Eén onderdeel > a theme > **Per perspectief + synthese** > Concept genereren. The local model writes one section live (10-15 min). Meanwhile: questions. Then review it in tab 3. |
+| 40-45 | – | F5 (section 3). |
 
-## After the visit
+## 3. F5: start it at the end and leave it running (with their OK)
 
-- Copy back only the F5 run record and log (numbers and ids). Report F5 against the rule: no failed
-  sections, peak model memory at most 9.6 GiB, CPU-only, code 44def27.
-- Delete `workspace-demo` and `workspace-demo-ingest` on Alex's laptop when no longer needed.
+F5 = one complete report of the stage-1 winner (E2, seed 42, CPU-only) from the frozen code
+(freeze-2, 44def27). It takes about 1.5 to 2 hours. While it runs, the Wijkscan-tool runs no model
+("F5-meting loopt"); the template, review and export keep working.
+
+1. Wait until the live section is done. Close the browser, Teams and Outlook (F5 needs 9 GB free memory).
+2. Double-click **Start F5-meting**. The first time, a folder picker asks for the Oss folder: F5 imports
+   it with the frozen code into its own work folder (`f5-workspace\`).
+3. The window shows the checks (code 44def27, clean, on mains, free memory) and then "start". Leave the
+   window and the lid open; it may be minimised. At the end it prints **F5: PASS** or **NOT MET**.
+4. Afterwards, the researcher opens the Wijkscan-tool, goes to **3 · Beoordelen > Startpunt**, picks the
+   report marked **F5-meting** and reviews it like any other.
+5. Later Alex collects only `f5-workspace\runs\*.json` and the `f5-*.log` (numbers and ids, no text).
+
+## 4. What if
+
+| Problem | What to do |
+|---|---|
+| F5 says "free memory below 9 GB" | It lists the largest programs. Close them (browser, Teams, Outlook, OneDrive) and start F5 again. If it still fails: restart the laptop, start only F5. |
+| F5 says "on battery" | Plug in the charger and start again. |
+| F5 says "the Wijkscan-tool is making a report" | Wait until tab 2 shows "Rapport klaar", or let that report finish first. |
+| F5 stopped (window closed, laptop slept or shut down) | Start it again with the icon. It is a new run; log the stop as an infrastructure fault. If there is no time for a full run: `run_f5.ps1 -Partial` (two themes) from a PowerShell window in `InnoBeweegLab\`. |
+| A full report in the app was interrupted (sleep, shutdown) | Tab 2 shows "onderbroken" and a **Hervatten** button: it skips the finished sections. |
+| Install fails | The window says which step and where the log is (`install-*.log` next to the script). Run it again: it skips what is done. Git approval refused: run again and click Yes. Under 15 GB free disk: free space first. |
+| The browser does not open | Open http://127.0.0.1:8501 by hand. Still nothing: run `InnoBeweegLab\stop_app.bat`, then the icon again. |
+| The live section is slow or fails | Show a section made earlier, or the template. Say why: CPU only, a 7B model, about 10 minutes per section. |
+
+**Stop the tool:** `InnoBeweegLab\stop_app.bat`. It leaves a running report or F5 alone.
