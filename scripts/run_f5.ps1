@@ -148,7 +148,12 @@ print(("F5 PARTIAL (two themes): " if partial else "F5: ") + ("PASS" if ok else 
     Set-Content -Encoding utf8 $tmp $check
     & $Py $tmp $Workspace $(if ($Partial) { "1" } else { "0" }) | ForEach-Object { Say $_ }
     Remove-Item $tmp
-    Say "The report is ready for review: Wijkscan-tool > 3 Beoordelen > Startpunt (marked F5-meting)."
+    if ($code -eq 0) {
+        Say "The report is ready for review: Wijkscan-tool > 3 Beoordelen > Startpunt (marked F5-meting)."
+    } else {
+        Say "F5 DID NOT FINISH (exit $code): there is no new report. Take a photo of this window, start F5 again with"
+        Say "   the icon, and log the stop as an infrastructure fault (crash, power, sleep)."
+    }
 } finally {
     Remove-Item -Force -ErrorAction SilentlyContinue $Lock
     Say "log: $Log"
