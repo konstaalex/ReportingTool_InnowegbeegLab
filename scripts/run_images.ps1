@@ -75,6 +75,7 @@ $args_ = @("-m", "imaging.cli", "analyse", "--workspace", "`"$Workspace`"", "--c
 $out = Join-Path $Workspace "images-$Stamp.out"
 $t0 = Get-Date
 $p = Start-Process -FilePath $Py -ArgumentList $args_ -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+$null = $p.Handle        # keep the process handle, or Windows PowerShell 5.1 reports no exit code afterwards
 $peakOllama = 0.0; $peakSys = 0.0
 while (-not $p.HasExited) {
     $o = OllamaGiB; if ($o -gt $peakOllama) { $peakOllama = $o }
@@ -84,11 +85,13 @@ while (-not $p.HasExited) {
 $p.WaitForExit(); $code = $p.ExitCode
 $min = [math]::Round(((Get-Date) - $t0).TotalMinutes, 1)
 Say ("analyse exit $code after $min min; peak memory: Ollama processes {0} GiB, system {1} of {2:N1} GiB" -f $peakOllama, $peakSys, $total)
-if ($code) { Say "STOP: image analysis failed (see $out.err)"; exit 1 }
+if ($null -eq $code -or $code -ne 0) { Say "STOP: image analysis failed, exit code '$code' (see $out.err)"; exit 1 }
 
 # 3. per image: seconds, values read, values the checks flag, values the samples disagree on (numbers only)
 $summary = Join-Path $Workspace "images-$Stamp.json"
-& $Py -c @"
+# The Python goes through a file: Windows PowerShell 5.1 strips the double quotes from "python -c" code.
+$sumPy = Join-Path $env:TEMP "run_images_summary.py"
+Set-Content -Encoding utf8 -Path $sumPy -Value @"
 import json, sys
 from pathlib import Path
 from app.services import Workspace
@@ -110,6 +113,8 @@ for img, item in s['images'].items():
         x = json.loads(m.read_text(encoding='utf-8'))
         row.update(seconds=round(x.get('latency_s') or 0, 1), observations=len(x.get('observations') or []),
                    errors=int(bool(x.get('error'))))
+    elif str(item.get('status', '')).startswith('failed'):
+        row.update(failed=str(item['status'])[8:60])            # e.g. a call that timed out
     else:
         continue
     rows.append(row)
@@ -119,8 +124,11 @@ Path(out).write_text(json.dumps(res, indent=2), encoding='utf-8')
 for r in rows:
     print('   ' + ', '.join(f'{k} {v}' for k, v in r.items()))
 print(f"   read: {sum(r.get('values', 0) for r in rows)} values, flagged by the checks: {sum(r.get('flagged', 0) for r in rows)}, "
-      f"samples disagree: {sum(r.get('samples_disagree', 0) for r in rows)}, map observations: {sum(r.get('observations', 0) for r in rows)}")
-"@ $Workspace $Case $min $peakOllama $peakSys $summary $Model | ForEach-Object { Say $_ }
+      f"samples disagree: {sum(r.get('samples_disagree', 0) for r in rows)}, map observations: {sum(r.get('observations', 0) for r in rows)}, "
+      f"images failed: {sum(1 for r in rows if 'failed' in r)}")
+"@
+& $Py $sumPy $Workspace $Case $min $peakOllama $peakSys $summary $Model 2>&1 | ForEach-Object { Say "$_" }
+if ($LASTEXITCODE) { Say "WARNING: the summary failed (exit $LASTEXITCODE); the readings themselves are stored" }
 Say "summary: $summary"
 Say "Next: tab 1b > confirm or correct each reading (unconfirmed readings are flagged in every claim that uses them)."
 ollama stop $vision | Out-Null
