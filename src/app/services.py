@@ -14,7 +14,9 @@ Keep workspaces with real data out of git (NFR7) - see .gitignore.
 """
 from __future__ import annotations
 
+import functools
 import json
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -32,6 +34,26 @@ from review.session import ReviewSession
 from verification.checks import verify_section
 
 SECTIONS = list(THEMES) + [GENERAL, AANLEIDING, CONCLUSIES]
+
+# Descriptive vision step on a 16 GB laptop without GPU (measured 2 Dec 2026, i7-1165G7, qwen2.5vl:7b, CPU only;
+# docs/experiments/vision-feasibility.md): one infographic sent at 1792 px timed out after 10 min; at 896 px with
+# 1 sample it took 6.5 min, peak 6.9 GiB. These are the app's defaults; src/imaging keeps its own (1792 px).
+VISION_MAX_SIDE = 896
+VISION_SAMPLES = 1
+
+
+@contextmanager
+def vision_image_size(max_side: int):
+    """While active, the vision calls of src/imaging send images of at most max_side pixels (their max_side
+    parameter); restored afterwards. src/imaging itself is not changed."""
+    from imaging import vision
+    read, describe = vision.read_infographic, vision.describe_map
+    vision.read_infographic = functools.partial(read, max_side=max_side)
+    vision.describe_map = functools.partial(describe, max_side=max_side)
+    try:
+        yield
+    finally:
+        vision.read_infographic, vision.describe_map = read, describe
 
 
 @dataclass
@@ -160,7 +182,8 @@ class Workspace:
     def images_dir(self, case_id: str) -> Path:
         return self.p("images", case_id)
 
-    def analyse_images(self, case_id: str, vision_model_id: Optional[str] = None, samples: int = 3) -> dict:
+    def analyse_images(self, case_id: str, vision_model_id: Optional[str] = None, samples: int = VISION_SAMPLES,
+                       max_side: int = VISION_MAX_SIDE) -> dict:
         from imaging.pipeline import analyse_case_images
         provider = None
         if vision_model_id:
@@ -170,7 +193,8 @@ class Workspace:
             provider = get_provider(vision_model_id)
             if not provider.model_info.capabilities.vision:
                 raise ValueError(f"{vision_model_id} is not a vision model (capabilities.vision = false)")
-        summary = analyse_case_images(self.store(), case_id, self.images_dir(case_id), provider, samples)
+        with vision_image_size(max_side):
+            summary = analyse_case_images(self.store(), case_id, self.images_dir(case_id), provider, samples)
         self.save_store()
         return summary
 

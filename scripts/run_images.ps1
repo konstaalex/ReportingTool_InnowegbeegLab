@@ -13,7 +13,7 @@ param(
     [string]$Workspace = "",
     [string]$Case = "euterpepark-oss",
     [string]$Model = "vision_qwen25vl",
-    [int]$Samples = 3,
+    [int]$Samples = 1,                 # images go at 896 px (app default): 6.5 min per infographic on CPU, 2 Dec
     [double]$MinFreeGB = 9.0
 )
 $ErrorActionPreference = "Continue"
@@ -30,7 +30,8 @@ $Stamp = Get-Date -Format "yyyyMMdd-HHmm"
 $Log = Join-Path $Workspace "images-$Stamp.log"
 function Say($m) { $l = (Get-Date -Format "HH:mm:ss") + " " + $m; Write-Host $l; Add-Content -Encoding utf8 $Log $l }
 function FreeGB { [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1) }
-function OllamaGiB { [math]::Round(((Get-Process -Name "ollama*" -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum) / 1GB, 2) }
+# Ollama 0.40.19 runs the model in a separate "llama-server" process; count it with the Ollama processes.
+function OllamaGiB { [math]::Round(((Get-Process -Name "ollama*", "llama-server", "ollama_llama_server" -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum) / 1GB, 2) }
 if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) { $env:Path += ";$env:LOCALAPPDATA\Programs\Ollama" }
 
 Say "== image reading (descriptive, not F5): case $Case, model $Model, $Samples samples, work folder $Workspace"

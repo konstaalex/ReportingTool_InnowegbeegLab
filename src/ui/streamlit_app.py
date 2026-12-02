@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # make src/ import
 import streamlit as st  # noqa: E402
 
 from app import jobs, overrides  # noqa: E402
-from app.services import SECTIONS, Workspace  # noqa: E402
+from app.services import SECTIONS, VISION_MAX_SIDE, VISION_SAMPLES, Workspace  # noqa: E402
 from drafting.models import CLAIM_TYPE_LABELS  # noqa: E402
 from drafting.pipelines import PipelineConfig  # noqa: E402
 from review.session import RESOLVED, NeedsOverride, ReviewError  # noqa: E402
@@ -629,7 +629,10 @@ if expert:
             vision_models = {k: v for k, v in ws.models().items() if (v.get("capabilities") or {}).get("vision")}
             vm = st.selectbox("Vision-model voor infographics", ["(geen: alleen kaartmetingen)"] + list(vision_models),
                               key="img_vision_model")
-            n_samples = st.slider("Aantal aflezingen per afbeelding (self-ensemble)", 1, 5, 3)
+            n_samples = st.slider("Aantal aflezingen per afbeelding (self-ensemble)", 1, 5, VISION_SAMPLES,
+                                  help=f"Afbeeldingen gaan naar het model op maximaal {VISION_MAX_SIDE} pixels. "
+                                       "Op deze laptop (alleen CPU) duurt één aflezing van een infographic ongeveer "
+                                       "6,5 minuut; bij 1792 pixels werd het niet binnen 10 minuten klaar.")
             vision_blocked = ""
             if not vm.startswith("("):
                 job = jobs.active_job(ws)
