@@ -241,6 +241,15 @@ rater (89 statements, 50 verifier verdicts, blind E2/E4 support check); user ses
 InnoBeweegLab researchers, 7-18 Dec (rubric, SUS, NASA-TLX, interview guide, consent forms, editing
 time). Analysis in January.
 
+Also after 3 December (recorded 2 Dec, not built yet): **evidence ids must be stable when evidence is
+added.** Ids are now numbered in creation order per perspective and section; adding vision readings to
+the Oss demo folder renumbered 20 of 427 ids, 19 of them cited by a report made before
+(`docs/experiments/vision-feasibility.md`). Derive ids from content (or keep a stored id map), and make
+the tab 4 traceability check test that a cited id still means what it meant when the claim was drafted
+(for example a hash of the statement and its sources stored with the claim), not only that it exists.
+Until then: run the image step before drafting, never after, in the same work folder. Vision itself:
+896 px, 1 sample; on this CPU 6.5 to 22 min per infographic, one timed out; not in the 2 Dec package.
+
 Open decisions: the remaining (P) values (H7 rubric, H9, F3); build the unknown-mapping screen or scope it out; E6 (Azure EU) or drop it.
 
 ## 8. How to work in this repo

@@ -68,6 +68,11 @@ function Checkout($dir, $tag) {
 }
 
 Say "== 0. Checks"
+# Files from a download link carry the "from the internet" mark (Zone.Identifier); the installers would then
+# show pop-ups or stop silently. Remove that mark from everything in the package first.
+$blocked = @(Get-ChildItem -Recurse -File $P | Where-Object { Get-Item -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue })
+Get-ChildItem -Recurse -File $P | Unblock-File
+Say "   files unblocked: $($blocked.Count) carried the 'from the internet' mark"
 if (-not [Environment]::Is64BitOperatingSystem) { Fail "needs 64-bit Windows" }
 foreach ($f in "installers\python-3.11.9-amd64.exe", "installers\Git-2.56.0.4-64-bit.exe", "installers\OllamaSetup-0.40.18.exe",
                "repo\reporting-tool.bundle", "wheels\requirements-lock.txt", "model\blobs") {

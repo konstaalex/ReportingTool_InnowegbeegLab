@@ -23,8 +23,11 @@ Het installeren loopt vanzelf; je hoeft er niet bij te blijven.
 1. **Sluit de laptop aan op de oplader.**
 2. **Kopieer de map** `InnoBeweegLab_offline` naar het **Bureaublad**.
    Dit duurt 5 tot 10 minuten.
-   Kreeg je een zip-bestand via een downloadlink? Klik er dan met de rechtermuisknop op,
-   kies **Alles uitpakken** en kies het Bureaublad.
+   Kreeg je een zip-bestand via een downloadlink (`InnoBeweegLab_offline.zip`, ongeveer 7 GB)?
+   Klik er dan met de rechtermuisknop op, kies **Alles uitpakken** en kies het Bureaublad.
+   Uitpakken duurt ook 5 tot 10 minuten.
+   Zie je daarna een map in een map met dezelfde naam? Open dan de binnenste map: daar staat
+   `install_offline.ps1`. Dat is in orde.
    Klaar: de map `InnoBeweegLab_offline` staat op het Bureaublad, met daarin onder andere
    `install_offline.ps1` en de mappen `installers`, `model`, `repo` en `wheels`.
 3. **Open de map** `InnoBeweegLab_offline` op het Bureaublad.
