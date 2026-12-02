@@ -23,6 +23,25 @@ Memory logged every 10 s. The Claude app was open (about 8 GB free at the start)
 - An earlier run with 3 samples at 1792 px (1 December) measured the maps and then wrote nothing for
   5 hours: consistent with these results.
 
+Full Oss run, same day (`run_images.ps1`, 896 px, 1 sample, in a copy of the demo work folder, about
+9.3 GB free at the start): **47.5 min** in total, peak memory 7.7 GiB (Ollama processes, including
+`llama-server`), system 13.6 of 15.7 GiB.
+
+| Image | Result | Time | Values / observations | Flagged by the checks |
+|---|---|---|---|---|
+| demografie_1 (infographic) | **timed out** (no answer within the call limit) | > 600 s | – | – |
+| demografie_2 (infographic) | read | 1,345 s (22.4 min) | 75 values | 0 |
+| voorzieningen (symbol map) | described | 137 s | 7 observations | – |
+
+The same infographic that took 6.5 min in the single test timed out here, and the other one took
+22 min: the time per image varies a lot on this CPU.
+
+**Evidence ids shift when readings are added.** Evidence ids are numbered in order per perspective and
+section. After the readings were added, 20 of the 427 existing ids (C-CO-04 to C-CO-14 and nine N-...
+norm ids) pointed to other evidence; 19 of them were cited by the report made before (1 Dec). A report
+must therefore be made after the image step, never before it, in the same work folder. The check in
+tab 4 tests that cited ids exist, not that they still mean the same; to be addressed with tab 1b.
+
 Consequences:
 
 - The app reads images at 896 px with 1 sample by default (`src/app/services.py`, `VISION_MAX_SIDE`,
