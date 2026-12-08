@@ -176,6 +176,10 @@ def mapping_screen() -> None:
                 rerun()
 
 
+_toast = st.session_state.pop("review_toast", None)      # set by a review decision just before the page reloaded
+if _toast:
+    st.toast(_toast[0], icon="✅" if _toast[1] else "⚠️")
+
 names = ["1 · Data", "2 · Concept maken", "3 · Beoordelen", "4 · Exporteren"]
 if expert:
     names += ["1b · Afbeeldingen", "5 · Rapport per model", "6 · Experimenten"]
@@ -450,18 +454,56 @@ def adopt_picker(case_id: str) -> None:
                 + (f" · {r['tag']}" if r.get("tag") else "") + (" · F5-meting" if r.get("_f5") else ""))
     rid = st.selectbox("Volledig rapport", [r["run_id"] for r in reversed(runs)], key="adopt_run",
                        format_func=lambda x: label(next(r for r in runs if r["run_id"] == x)))
-    if ws.sessions(case_id):
-        st.caption("Er is al een beoordeling. Een nieuw startpunt archiveert die (niets gaat verloren).")
-    if st.button("Start de beoordeling met dit rapport", disabled=not reviewer, key="adopt_btn"):
+    present = ws.sessions(case_id)
+    n_dec = sum(ws.decisions(s) for s in present.values())
+    allowed = True
+    if present and ws.sessions_from_run(case_id, rid):
+        st.info("Dit rapport wordt al beoordeeld. Je hoeft het niet opnieuw te starten: ga hieronder verder.")
+        allowed = n_dec == 0
+    if n_dec:
+        st.warning(f"De huidige beoordeling bevat {n_dec} beslissing{'en' if n_dec != 1 else ''}. Een nieuw startpunt "
+                   "zet die in het archief (reviews/archive) en je begint opnieuw.")
+        allowed = st.checkbox(f"Ja, archiveer de {n_dec} beslissing{'en' if n_dec != 1 else ''} en begin opnieuw",
+                              key="adopt_confirm")
+    elif present:
+        st.caption("Er is al een beoordeling zonder beslissingen. Een nieuw startpunt archiveert die.")
+    if st.button("Start de beoordeling met dit rapport", disabled=not reviewer or not allowed, key="adopt_btn"):
         if next(r for r in runs if r["run_id"] == rid).get("_f5"):
             missing = ws.import_report_run(Path(os.environ["INNO_F5_WORKSPACE"]), case_id, rid)
             if missing:
                 st.error(f"{len(missing)} bewijsstukken uit het F5-rapport bestaan niet in deze werkmap (de data "
                          "verschilt). Lees dezelfde map opnieuw in (tab 1) zonder aangepaste themakoppelingen.")
                 return
-        secs = ws.adopt_report_run(case_id, rid, reviewer)
-        st.success(f"Beoordeling gestart voor {len(secs)} onderdelen.")
+        try:
+            secs = ws.adopt_report_run(case_id, rid, reviewer)
+        except FileExistsError:
+            st.error("Gestopt: dit rapport is al eens als startpunt gekozen en het archief heeft al een bestand met die "
+                     "naam. Er is niets weggegooid. Kies een ander rapport of ga verder met de huidige beoordeling.")
+            return
+        st.session_state["review_toast"] = (f"Beoordeling gestart voor {len(secs)} onderdelen", True)
         rerun()
+
+
+def decide(session, cid: str, done: str, act) -> None:
+    """One review decision: record it, write it to disk at once (crash-safe), check that the file on disk has it,
+    and confirm on screen with a toast and the badge (FR9). Errors from the review rules are shown, not raised."""
+    try:
+        act()
+    except (NeedsOverride, ReviewError) as exc:
+        st.error(str(exc))
+        return
+    d = session.draft
+    try:
+        ws.save_session(session)
+        ok = ws.saved_events(d.case_id, d.section) == len(session.events)
+    except OSError as exc:
+        st.error(f"Niet opgeslagen: {exc}. Je beslissing staat niet op schijf; probeer het opnieuw.")
+        return
+    when = dt.datetime.now().strftime("%H:%M:%S")
+    st.session_state["last_decided"] = (d.section, cid, when)
+    st.session_state["review_toast"] = ((f"{cid} {done} · opgeslagen {when}" if ok else
+                                         f"{cid} {done}, maar niet teruggevonden op schijf: controleer de werkmap"), ok)
+    rerun()
 
 
 with tab_rev:
@@ -470,11 +512,17 @@ with tab_rev:
     else:
         with st.expander("Startpunt: een volledig rapport", expanded=not ws.sessions(case_id)):
             adopt_picker(case_id)
-        present = ws.sessions(case_id)
-        open_by = {s: x.stats()["pending"] for s, x in present.items()}
-        rsec = st.selectbox("Onderdeel", SECTIONS, key="rev_section",
-                            format_func=lambda s: s + ("" if s not in open_by else
-                                                       f"  ({open_by[s]} te beoordelen)" if open_by[s] else "  ✅"))
+        progress = ws.review_progress(case_id)
+        # Plain names in the box: Streamlit does not refresh the label of the selected option when it changes.
+        rsec = st.selectbox("Onderdeel", SECTIONS, key="rev_section")
+        if progress:
+            done_all, total_all = (sum(x[i] for x in progress.values()) for i in (0, 1))
+            st.progress(done_all / total_all if total_all else 1.0,
+                        text=f"**Heel rapport: {done_all} van {total_all} beoordeeld** "
+                             f"({sum(a == b for a, b in progress.values())} van {len(progress)} onderdelen klaar)")
+            st.caption("Per onderdeel: " + " · ".join(
+                (f"**{s}**" if s == rsec else s) + f" {a} van {b}" + (" ✅" if a == b else "")
+                for s, (a, b) in ((s, progress[s]) for s in SECTIONS if s in progress)))
         session = ws.session(case_id, rsec)
         if session is None:
             st.info("Nog geen concept voor dit onderdeel (tab 2, of kies hierboven een volledig rapport).")
@@ -494,6 +542,9 @@ with tab_rev:
             m[3].metric("Te beoordelen", stats["pending"])
             m[4].metric("Overrides", stats["overrides"])
             m[5].metric("Audit-log", "intact" if stats["chain_ok"] else "GEWIJZIGD")
+            n_done = stats["claims"] - stats["pending"]
+            st.progress(n_done / stats["claims"] if stats["claims"] else 1.0,
+                        text=f"Dit onderdeel: {n_done} van {stats['claims']} beoordeeld")
             if d.errors:
                 st.error("Fouten tijdens genereren: " + " | ".join(d.errors))
             checks = d.section_checks or {}
@@ -515,7 +566,9 @@ with tab_rev:
                     top[0].markdown(f"**{cid}** · {CLAIM_TYPE_LABELS.get(s.claim_type, s.claim_type)}"
                                     + (" · _door onderzoeker_" if s.origin == "human" else ""))
                     top[1].markdown(STATUS_BADGE.get(v.get("status"), "⚪ niet gecontroleerd"))
-                    top[2].markdown(REVIEW_BADGE.get(s.status, s.status) + (" (override)" if s.override else ""))
+                    just = st.session_state.get("last_decided")
+                    top[2].markdown(REVIEW_BADGE.get(s.status, s.status) + (" (override)" if s.override else "")
+                                    + (f" · 💾 opgeslagen {just[2]}" if just and just[:2] == (rsec, cid) else ""))
                     st.markdown(f"> {s.text}")
                     grounding = [f for f in v.get("flags", []) if f["severity"] != "style"]
                     style = [f for f in v.get("flags", []) if f["severity"] == "style"]
@@ -536,16 +589,10 @@ with tab_rev:
                             confirm = st.checkbox("Ik heb het bewijs gecontroleerd en keur deze gemarkeerde bewering bewust goed",
                                                   key=f"ovr_{rsec}_{cid}")
                         if a[0].button("Goedkeuren", key=f"ok_{rsec}_{cid}", disabled=not reviewer or (flagged and not confirm)):
-                            try:
-                                session.approve(cid, actor=reviewer, confirm_override=confirm)
-                                ws.save_session(session)
-                                rerun()
-                            except (NeedsOverride, ReviewError) as exc:
-                                st.error(str(exc))
+                            decide(session, cid, "goedgekeurd",
+                                   lambda: session.approve(cid, actor=reviewer, confirm_override=confirm))
                         if a[1].button("Verwijderen", key=f"rej_{rsec}_{cid}", disabled=not reviewer):
-                            session.reject(cid, actor=reviewer)
-                            ws.save_session(session)
-                            rerun()
+                            decide(session, cid, "verwijderd", lambda: session.reject(cid, actor=reviewer))
                     with st.expander("Aanpassen / opmerking / geschiedenis"):
                         new_text = st.text_area("Tekst", s.text, key=f"txt_{rsec}_{cid}")
                         new_ids = st.text_input("Bewijsstukken (komma-gescheiden)", ", ".join(s.evidence_ids),
@@ -554,21 +601,13 @@ with tab_rev:
                         b = st.columns(3)
                         if b[0].button("Aanpassing opslaan", key=f"edit_{rsec}_{cid}", disabled=not reviewer):
                             ids = [x.strip() for x in new_ids.split(",") if x.strip()]
-                            try:
-                                session.edit(cid, new_text, actor=reviewer, comment=note or None,
-                                             evidence_ids=ids if ids != s.evidence_ids else None)
-                                ws.save_session(session)
-                                rerun()
-                            except ReviewError as exc:
-                                st.error(str(exc))
+                            decide(session, cid, "aangepast",
+                                   lambda: session.edit(cid, new_text, actor=reviewer, comment=note or None,
+                                                        evidence_ids=ids if ids != s.evidence_ids else None))
                         if b[1].button("Alleen opmerking", key=f"cm_{rsec}_{cid}", disabled=not reviewer or not note):
-                            session.comment(cid, note, actor=reviewer)
-                            ws.save_session(session)
-                            rerun()
+                            decide(session, cid, "opmerking toegevoegd", lambda: session.comment(cid, note, actor=reviewer))
                         if s.status in RESOLVED and b[2].button("Heropenen", key=f"re_{rsec}_{cid}", disabled=not reviewer):
-                            session.reopen(cid, actor=reviewer)
-                            ws.save_session(session)
-                            rerun()
+                            decide(session, cid, "heropend", lambda: session.reopen(cid, actor=reviewer))
                         if s.original_text and s.original_text != s.text:
                             st.caption("Oorspronkelijke AI-tekst:")
                             st.markdown(f"~~{s.original_text}~~")
@@ -582,10 +621,10 @@ with tab_rev:
                 ctype = st.selectbox("Soort", list(CLAIM_TYPE_LABELS), key=f"new_type_{rsec}")
                 ids = st.text_input("Bewijsstukken (komma-gescheiden)", key=f"new_ids_{rsec}")
                 if st.button("Toevoegen", key=f"new_add_{rsec}", disabled=not (reviewer and t.strip())):
-                    session.add_claim(t.strip(), ctype, [x.strip() for x in ids.split(",") if x.strip()], actor=reviewer,
-                                      paragraph=max((s.paragraph for s in states.values()), default=1))
-                    ws.save_session(session)
-                    rerun()
+                    decide(session, "Eigen bewering", "toegevoegd",
+                           lambda: session.add_claim(t.strip(), ctype, [x.strip() for x in ids.split(",") if x.strip()],
+                                                     actor=reviewer,
+                                                     paragraph=max((s.paragraph for s in states.values()), default=1)))
 
 # ---------------------------------------------------------------- 4 export (UC6) + traceability check
 with tab_exp:

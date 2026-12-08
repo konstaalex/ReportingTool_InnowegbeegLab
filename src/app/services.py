@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -342,9 +343,54 @@ class Workspace:
             return None
         return ReviewSession.load(path).attach_index(self.evidence_index(case_id))
 
+    def session_path(self, case_id: str, section: str) -> Path:
+        return self.p("reviews", case_id, f"{self._section_slug(section)}.json")
+
     def save_session(self, session: ReviewSession) -> None:
+        """Written at once and crash-safe: a temporary file next to it is flushed to the disk (fsync) and then
+        swapped in, so a laptop that switches off right after a click keeps either the old or the new file,
+        never a half-written one. Called after every single review decision."""
         d = session.draft
-        session.save(self.p("reviews", d.case_id, f"{self._section_slug(d.section)}.json"))
+        path = self.session_path(d.case_id, d.section)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        data = json.dumps(session.to_dict(), indent=2, ensure_ascii=False).encode("utf-8")
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+
+    def saved_events(self, case_id: str, section: str) -> int:
+        """How many review events are on disk for this section (to confirm a save on screen)."""
+        path = self.session_path(case_id, section)
+        if not path.exists():
+            return 0
+        return len(json.loads(path.read_text(encoding="utf-8"))["events"])
+
+    @staticmethod
+    def decisions(session: ReviewSession) -> int:
+        """Review actions on claims (approve, edit, reject, comment, reopen, add)."""
+        return sum(1 for e in session.events if e.claim_id)
+
+    def review_progress(self, case_id: str) -> dict[str, tuple[int, int]]:
+        """{section: (claims reviewed, claims)} for the sections under review."""
+        out = {}
+        for sec, s in self.sessions(case_id).items():
+            st_ = s.stats()
+            out[sec] = (st_["claims"] - st_["pending"], st_["claims"])
+        return out
+
+    def sessions_from_run(self, case_id: str, run_id: str) -> bool:
+        """True when the current review sessions are the drafts of this report run (adopting it again would only
+        archive the decisions made so far)."""
+        from reports.runs import load_run
+        try:
+            _, drafts = load_run(self, case_id, run_id)
+        except Exception:  # noqa: BLE001 - an unreadable run is simply "not the current one"
+            return False
+        current = {sec: s.draft.draft_id for sec, s in self.sessions(case_id).items()}
+        return bool(current) and all(current.get(sec) == d.draft_id for sec, d in drafts.items())
 
     def sessions(self, case_id: str) -> dict[str, ReviewSession]:
         out = {}
