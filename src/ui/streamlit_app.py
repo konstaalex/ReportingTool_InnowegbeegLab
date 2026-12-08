@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # make src/ import
 
 import streamlit as st  # noqa: E402
 
-from app import jobs, overrides  # noqa: E402
+from app import folder_picker, jobs, overrides  # noqa: E402
 from app.services import SECTIONS, VISION_MAX_SIDE, VISION_SAMPLES, Workspace  # noqa: E402
 from drafting.models import CLAIM_TYPE_LABELS  # noqa: E402
 from drafting.pipelines import PipelineConfig  # noqa: E402
@@ -185,7 +185,24 @@ tab_data, tab_gen, tab_rev, tab_exp = (tabs[n] for n in names[:4])
 # ---------------------------------------------------------------- 1 data (UC1)
 with tab_data:
     st.subheader("Bronbestanden inlezen")
-    folder = st.text_input("Map met bronbestanden", os.environ.get("INNO_DATA_DIR", ""))
+    st.session_state.setdefault("data_folder", os.environ.get("INNO_DATA_DIR", ""))
+
+    def _pick() -> None:
+        """Runs before the page is drawn again, so it may set the text box."""
+        res = folder_picker.pick_folder(st.session_state.get("data_folder", ""))
+        st.session_state["pick_msg"] = folder_picker.FALLBACK if res.status == "unavailable" else ""
+        if res.status == "chosen":
+            st.session_state["data_folder"] = res.path
+
+    c_folder, c_pick = st.columns([5, 1], vertical_alignment="bottom")
+    folder = c_folder.text_input("Map met bronbestanden", key="data_folder",
+                                 placeholder=r"bijvoorbeeld C:\Users\...\Documents\Perspectieven Oss").strip().strip('"')
+    c_pick.button("Kies map…", on_click=_pick, width="stretch",
+                  help="Opent het Windows-venster om een map te kiezen. Annuleren verandert niets.")
+    if st.session_state.get("pick_msg"):
+        st.info(st.session_state["pick_msg"] + " (het venster om een map te kiezen kon niet openen).")
+    if folder:
+        st.markdown("\n".join(folder_picker.preview_lines(folder_picker.folder_preview(folder))))
     st.caption("Buurtscan-map (bestanden per buurt naast elkaar) of Wijkscan-map (submappen per perspectief, zoals Oss). "
                "Eerder ingelezen buurten blijven behouden. Kaarten worden daarna automatisch gemeten (zonder taalmodel).")
     c_id, c_label = st.columns(2)
