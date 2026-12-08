@@ -2,7 +2,7 @@
 
 Read this first. It is the hand-over from the claude.ai project "Innoweegbeg" (planning,
 research and documents) to Claude Code on Alex's laptop (running things). Last updated
-25 November 2026 (freeze-2). When something here changes, update this file in the same commit.
+8 December 2026 (stages 2 and 3 done). When something here changes, update this file in the same commit.
 
 ## 1. The project in five lines
 
@@ -188,7 +188,7 @@ except one exploratory hybrid run that never counts.
 
 Deviation-log entries to add at the freeze are listed in the decisions doc.
 
-## 7. Status and next steps (25 Nov)
+## 7. Status and next steps (8 Dec)
 
 Done:
 
@@ -217,6 +217,16 @@ Done:
 - `freeze-1` (`d56ac62`) was superseded by `freeze-2` before any counted run.
 - The 10 synthetic cases ingest cleanly (checked 25 Nov).
 - Stage 1 done, 25-26 Nov (12 reports from `44def27`, no infrastructure faults): winner **E2** by the rule (accepted 26 Nov). Pooled U / S: E1 19.0 / 20.8%, E2 10.2 / 24.3%, E4 5.9 / 24.0%, E1R 34.6% (six themes); 0 number conflicts everywhere. H1, H2 not supported; H3 automatic part not met. Numbers in `docs/experiments/stage1-results.md`.
+- Stages 2 and 3 done, 7-8 Dec, from `freeze-2` without a new freeze (deviation log 7 Dec): BM25 not built, so
+  stage 2 = E2 (stage-1 runs reused) against E3 (top-25); H4 judged on top-25 only. 9 new reports, no failed
+  sections. Stage 2: E3 U 7.0 / S 21.1% against E2 10.2 / 24.3%, tied within the MMD, E3 faster (49.6 against
+  87.9 min): winner **E3**; H4 not supported. Stage 3 on E3: qwen2.5:7b 7.0 / 21.1%, qwen3:8b 1.7 / 26.3%
+  (72.6 min, peak 9.5 GiB), llama3.1:8b 1.6 / 22.8% (47.4 min, peak 9.3 GiB); qwen3 and llama tied, llama
+  faster. **Final configuration by the rule: E3 + llama3.1:8b** (deviation log 8 Dec). Llama 3.1 does not list
+  Dutch: blind Dutch check (Ontmoeten, seed 42, llama against qwen3 as Versie A/B, key in
+  `workspace\blind-key.txt`) with the product owner on 10 Dec. qwen3 seeds 43 and 44 ran partly on battery
+  (times inflated, runs kept). Numbers: `docs/experiments/stage2-results.md`, `stage3-results.md`,
+  `stage23-progress.md`; tools `scripts/compare_stage23.py`, `scripts/stage23_run.py`.
 
 Plan to 3 December (stop at every GATE and ask Alex):
 
@@ -235,8 +245,8 @@ Plan to 3 December (stop at every GATE and ask Alex):
 4. 3 Dec: stakeholder laptop (specs, written agreement that data stays local and pseudonymised, F5).
 
 After 3 December: E2 and E4, seed 42, on the 10 synthetic cases (20 reports, at Oss speed about 37 h), in
-their own workspace `workspace\synthetic`, from the freeze-2 commit; build BM25 and freeze again for stage 2 (all, top-25, BM25; six themes) and stage 3
-(models); F1-F3 runs of the final configuration; Copilot C0; one labelling session with the second
+their own workspace `workspace\synthetic`, from the freeze-2 commit (done 28 Nov); stages 2 and 3 (done 8 Dec;
+BM25 and hybrid are future work); F1-F3 runs (peak memory of llama3.1:8b is 9.3 of 9.6 GiB) of the final configuration; Copilot C0; one labelling session with the second
 rater (89 statements, 50 verifier verdicts, blind E2/E4 support check); user sessions with 4-5
 InnoBeweegLab researchers, 7-18 Dec (rubric, SUS, NASA-TLX, interview guide, consent forms, editing
 time). Analysis in January.
@@ -250,7 +260,7 @@ the tab 4 traceability check test that a cited id still means what it meant when
 Until then: run the image step before drafting, never after, in the same work folder. Vision itself:
 896 px, 1 sample; on this CPU 6.5 to 22 min per infographic, one timed out; not in the 2 Dec package.
 
-Open decisions: the remaining (P) values (H7 rubric, H9, F3); build the unknown-mapping screen or scope it out; E6 (Azure EU) or drop it.
+Open decisions: accept the final configuration (E3 + llama3.1:8b) after the 10 Dec Dutch check; the remaining (P) values (H7 rubric, H9, F3); build the unknown-mapping screen or scope it out; E6 (Azure EU) or drop it.
 
 ## 8. How to work in this repo
 
